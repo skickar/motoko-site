@@ -152,7 +152,16 @@ function createBridge() {
       return JSON.stringify(rxFrames.slice(start).map((f) => ({ rssi: f.rssi, channel: f.channel, hex: f.hex })));
     },
     debug: async () => { throwIfStopped(); return JSON.stringify(debugLines.slice()); },
-    prompt: async (msg) => { throwIfStopped(); return window.prompt(String(msg)) || ""; },
+    prompt: async (msg) => {
+      throwIfStopped();
+      // window.prompt() blocks the main thread synchronously, so xterm never gets a
+      // frame to paint pending output (e.g. the scan list, or the target you just
+      // picked) before the modal appears. Wait for two paints first so the terminal
+      // is up to date behind the dialog.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await sleep(60);
+      return window.prompt(String(msg)) || "";
+    },
     qr: async (text, ecl = "M") => {
       // Offline ASCII QR via the vendored qrcode-generator (no micropip/internet).
       if (!window.qrcode) return "(QR library not loaded)";
