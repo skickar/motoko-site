@@ -249,15 +249,20 @@ async function loadPython() {
   pyodide.registerJsModule("device_js", createBridge());
 
   // Build the `motoko` module from the shared pure-python builder + repo templates.
-  let motokoSrc = "", templatesJson = "{}";
+  let motokoSrc = "", templatesJson = "{}", ouiJson = "{}";
   try { motokoSrc = await (await fetch("motoko_frames.py")).text(); } catch (e) { writeConsole(`[could not load motoko_frames.py: ${e}]\n`, "error"); }
   try { templatesJson = await (await fetch("templates.json")).text(); } catch (e) { writeConsole(`[could not load templates.json: ${e}]\n`, "error"); }
+  // Full IEEE OUI table (~40k vendors) so vendor() resolves real devices, not just
+  // the small built-in fallback. Non-fatal if missing (built-in subset still works).
+  try { ouiJson = await (await fetch("oui.json")).text(); } catch (e) { /* keep built-in OUI */ }
   pyodide.runPython(`
 import sys, types, json
 _m = types.ModuleType("motoko")
 exec(${JSON.stringify(motokoSrc)}, _m.__dict__)
 _m.TEMPLATES = json.loads(${JSON.stringify(templatesJson)})
 _m.templates = lambda: sorted(_m.TEMPLATES)
+try: _m.OUI.update(json.loads(${JSON.stringify(ouiJson)}))
+except Exception: pass
 sys.modules["motoko"] = _m
 _d = types.ModuleType("device")
 exec(${JSON.stringify(PYTHON_SHIM)}, _d.__dict__)
