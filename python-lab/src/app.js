@@ -409,15 +409,19 @@ while True:
             print(f"[JOIN] {p['addr2']} associating to the karma AP")
 `,
   "Pineapple detector": `# Probe for SSIDs that don't exist. A real AP stays silent; a Karma/Pineapple answers.
+# Edit FAKES freely — these are the bogus network names we probe for (nothing should own them).
 from device import dev
 import motoko
-dev.connect(); dev.set_channel(6)
-fakes = set(motoko.PINEAPPLE_SSIDS)
-print(f"Probing {len(fakes)} non-existent SSIDs on ch6. Anything that answers is suspect. Stop to end.")
+FAKES   = ["Pineapple%d" % i for i in range(1, 35)]   # 34 names no real AP should host
+SRC     = "02:00:de:ad:be:01"                          # MAC our probe requests are sent from
+CHANNEL = 6
+dev.connect(); dev.set_channel(CHANNEL)
+fakes = set(FAKES)
+print(f"Probing {len(FAKES)} non-existent SSIDs on ch{CHANNEL}. Anything that answers is a Karma/Pineapple AP. Stop to end.")
 suspects = {}
 while True:
-    for s in fakes:
-        dev.inject(motoko.probe_req(s))
+    for s in FAKES:
+        dev.inject(motoko.probe_req(s, SRC))
     for fr in dev.recv(600):
         p = motoko.parse(fr['hex'])
         if p.get('subtype') == 5 and p.get('ssid') in fakes:     # probe RESPONSE to a fake SSID
