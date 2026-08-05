@@ -75,15 +75,20 @@ def build_frame(template, target=None, victim=None):
     b += _mac(a1) + _mac(a2) + _mac(a3)
     b += b"\x00\x00"                             # sequence control
 
-    # NOTE byte order matches scapy exactly: beacon-interval + listen-interval are
-    # little-endian, but the capability FlagsField packs big-endian (0x0411 -> 04 11).
+    # Capability Information is a LITTLE-endian 16-bit field: byte0 bit0 = ESS.
+    # It MUST be set or clients treat the beacon as non-infrastructure and hide it
+    # from the Wi-Fi picker (bench-proven: a phone showed ~none until this was set;
+    # every real AP we captured had an odd first cap byte, e.g. 31 14). We advertise
+    # 0x0421 = ESS + ShortPreamble + ShortSlotTime, open (Privacy clear) -> bytes 21 04.
+    # (The old 04 11 = 0x1104 on the wire left ESS clear. beacon/listen intervals stay LE.)
+    CAP = b"\x21\x04"
     if ftype == 0:                              # Management
         if subtype in (8, 5):                   # beacon / probe-resp
-            b += b"\x00" * 8 + b"\x64\x00" + b"\x04\x11"   # TSF, beacon-int 0x0064, cap 0x0411
+            b += b"\x00" * 8 + b"\x64\x00" + CAP           # TSF, beacon-int 0x0064, cap 0x0421
         elif subtype == 0:                      # assoc req
-            b += b"\x04\x11" + b"\x01\x00"      # cap, listen interval
+            b += CAP + b"\x01\x00"              # cap, listen interval
         elif subtype == 2:                      # reassoc req
-            b += b"\x04\x11" + b"\x01\x00" + _mac(a3)      # cap, listen, current AP
+            b += CAP + b"\x01\x00" + _mac(a3)              # cap, listen, current AP
         elif subtype == 12:                     # deauth
             reason = 2
             pay = template.get("payload")
