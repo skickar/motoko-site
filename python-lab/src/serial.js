@@ -142,11 +142,13 @@ export class MockSerialConnection extends EventTarget {
     this.status("connected", "Connected: simulated Motoko board");
     this._emitDebug("Motoko v3 (S-Filter) Ready");
     // aa:bb:cc:dd:ee:ff is the default Foxhunter target so that mode demos out of the box.
-    const APS = [["CoffeeShop", "aa:bb:cc:00:00:01", -42], ["HomeNet", "de:ad:be:ef:00:11", -61],
+    // Real OUIs so vendor lookup teaches nicely in demo (TP-Link/Netgear/Alfa APs).
+    const APS = [["CoffeeShop", "50:c7:bf:0a:0b:0c", -42], ["HomeNet", "20:e5:2a:0d:0e:0f", -61],
                  ["MOTOKO-LAB", "00:c0:ca:8f:d8:7e", -30], ["TargetAP", "aa:bb:cc:dd:ee:ff", -55]];
     // Clients out there directed-probing for these — drives Karma, QR-watch, join demos.
     const PROBES = ["FreeAirportWiFi", "Guest", "attwifi", "Starbucks WiFi", "HomeNet", "xfinitywifi"];
-    const CLIENTS = ["9a:11:22:33:44:55", "b6:a0:11:22:33:44", "de:12:34:56:78:9a"];
+    // Apple + Samsung clients + one randomized (shows both real-OUI and private-MAC cases).
+    const CLIENTS = ["3c:07:54:a1:b2:c3", "34:23:87:d4:e5:f6", "b6:a0:11:22:33:44"];
     const rnd = (a) => a[Math.floor(Math.random() * a.length)];
     this._t = 0;
     this._timer = setInterval(() => {
@@ -156,6 +158,7 @@ export class MockSerialConnection extends EventTarget {
       this._emitBeacon(ssid, bssid, rssi + Math.floor(Math.random() * 6 - 3), this._ch);
       if (t % 2 === 0) this._probeReq(rnd(PROBES), rnd(CLIENTS), -60 - Math.floor(Math.random() * 20));
       if (t % 7 === 3) this._auth("02:00:ca:fe:00:0f", rnd(CLIENTS), -58);   // client joining swarm SSID #15
+      if (t % 3 === 1) this._data("50:c7:bf:0a:0b:0c", CLIENTS[t % CLIENTS.length], -55); // client connected to CoffeeShop
     }, 220);
     return null;
   }
@@ -207,6 +210,9 @@ export class MockSerialConnection extends EventTarget {
   }
   _auth(bssid, client, rssi) {         // subtype 11 (auth) to bssid = a join attempt
     this._emitRx([...this._hdr(0xB0, bssid, client, bssid), 0x00, 0x00, 0x01, 0x00, 0x00, 0x00], rssi, this._ch);
+  }
+  _data(bssid, client, rssi) {         // type 2 data: client <-> AP = a CONNECTED station
+    this._emitRx([...this._hdr(0x08, bssid, client, bssid), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], rssi, this._ch);
   }
   _emitDebug(text) {
     this.dispatchEvent(new CustomEvent("frame", { detail: { type: T_DEBUG, payload: new TextEncoder().encode(text) } }));

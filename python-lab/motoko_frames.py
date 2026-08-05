@@ -150,6 +150,59 @@ SWARM_SSIDS = [
 # Karma/Pineapple (adapted from CatGotYourPassword pineapple_reveal.txt).
 PINEAPPLE_SSIDS = ["Pineapple%d" % i for i in range(1, 35)]
 
+# Partial OUI -> vendor map (first 3 MAC octets, lowercase). NOT the full IEEE registry —
+# a curated subset for class demos; extend from https://standards-oui.ieee.org/oui/oui.txt.
+OUI = {
+    # Espressif (ESP8266/ESP32 — incl. the Motoko boards)
+    "24:0a:c4": "Espressif", "24:6f:28": "Espressif", "24:62:ab": "Espressif",
+    "2c:f4:32": "Espressif", "30:ae:a4": "Espressif", "3c:71:bf": "Espressif",
+    "48:3f:da": "Espressif", "5c:cf:7f": "Espressif", "84:cc:a8": "Espressif",
+    "84:f3:eb": "Espressif", "8c:aa:b5": "Espressif", "a4:cf:12": "Espressif",
+    "b4:e6:2d": "Espressif", "bc:dd:c2": "Espressif", "cc:50:e3": "Espressif",
+    "dc:4f:22": "Espressif", "ec:fa:bc": "Espressif",
+    # Raspberry Pi (incl. the workbench Pis)
+    "b8:27:eb": "Raspberry Pi", "dc:a6:32": "Raspberry Pi", "e4:5f:01": "Raspberry Pi",
+    "28:cd:c1": "Raspberry Pi", "2c:cf:67": "Raspberry Pi", "d8:3a:dd": "Raspberry Pi",
+    # Apple
+    "3c:07:54": "Apple", "40:6c:8f": "Apple", "88:66:a5": "Apple", "a4:83:e7": "Apple",
+    "ac:bc:32": "Apple", "dc:a9:04": "Apple", "f0:18:98": "Apple", "f8:1e:df": "Apple",
+    "bc:52:b7": "Apple", "98:01:a7": "Apple", "00:1e:c2": "Apple",
+    # Samsung
+    "34:23:87": "Samsung", "5c:0a:5b": "Samsung", "8c:77:12": "Samsung",
+    "a0:21:95": "Samsung", "cc:07:ab": "Samsung", "e8:50:8b": "Samsung",
+    # Intel
+    "00:1b:21": "Intel", "34:13:e8": "Intel", "3c:a9:f4": "Intel",
+    "7c:5c:f8": "Intel", "94:65:9c": "Intel", "a0:88:b4": "Intel",
+    # Google / Amazon / Microsoft
+    "3c:5a:b4": "Google", "94:eb:2c": "Google", "f4:f5:e8": "Google", "da:a1:19": "Google",
+    "44:65:0d": "Amazon", "68:37:e9": "Amazon", "fc:a1:83": "Amazon", "74:75:48": "Amazon",
+    "00:15:5d": "Microsoft", "7c:1e:52": "Microsoft",
+    # APs / routers
+    "50:c7:bf": "TP-Link", "60:32:b1": "TP-Link", "a4:2b:b0": "TP-Link", "c0:06:c3": "TP-Link",
+    "20:e5:2a": "Netgear", "a0:40:a0": "Netgear", "9c:3d:cf": "Netgear",
+    "24:5a:4c": "Ubiquiti", "78:8a:20": "Ubiquiti", "fc:ec:da": "Ubiquiti", "e0:63:da": "Ubiquiti",
+    "00:1a:2f": "Cisco", "00:25:9c": "Cisco",
+    "28:6c:07": "Xiaomi", "64:09:80": "Xiaomi", "50:8f:4c": "Xiaomi",
+    # Alfa / Ralink / MediaTek (bench USB Wi-Fi cards)
+    "00:c0:ca": "Alfa/Ralink", "9c:ef:d5": "MediaTek/Ralink",
+}
+
+
+def vendor(mac):
+    """Best-effort vendor for a MAC. '(randomized)' = locally-administered/private MAC
+    (modern phones rotate these), 'broadcast' for ff:..., '?' if the OUI isn't in our subset."""
+    if not mac or len(mac) < 8:
+        return "?"
+    m = mac.lower()
+    if m.startswith("ff:ff:ff"):
+        return "broadcast"
+    first = int(m[:2], 16)
+    if first & 0x01:
+        return "(multicast)"
+    if first & 0x02:
+        return "(randomized)"          # locally-administered = private/rotated MAC
+    return OUI.get(m[:8], "?")
+
 
 def swarm_bssid(i):
     """Deterministic locally-administered BSSID for swarm SSID index i."""
