@@ -550,6 +550,7 @@ dev.connect(); dev.handshake()                    # reset first: a prior swarm/i
 dev.filter(0x01 | 0x04)                           # receive mgmt (beacons/probes) + data
 aps = {}       # bssid -> ssid
 clients = {}   # mac  -> {"bssid": set(), "probes": set()}
+uni = lambda a: bool(a) and (int(a[:2], 16) & 1) == 0     # real unicast MAC (skip broadcast/multicast)
 print(f"Hunting on {CHANNELS}, {DWELL_MS} ms each ...")
 for ch in CHANNELS:
     dev.set_channel(ch)
@@ -563,9 +564,9 @@ for ch in CHANNELS:
         elif ty == 2:                                         # data = a client talking to an AP
             bss = p.get('addr3')
             for a in (p.get('addr1'), p.get('addr2')):
-                if a and a != bss and a != 'ff:ff:ff:ff:ff:ff':
+                if uni(a) and a != bss:                       # skip broadcast/multicast pseudo-clients
                     clients.setdefault(a, {"bssid": set(), "probes": set()})
-                    if bss and bss != 'ff:ff:ff:ff:ff:ff': clients[a]['bssid'].add(bss)
+                    if uni(bss): clients[a]['bssid'].add(bss)
 print("")
 print(f"=== APs ({len(aps)}) ===")
 for b, s in sorted(aps.items()):
@@ -575,7 +576,8 @@ print(f"=== Clients ({len(clients)}) ===")
 for mac, c in sorted(clients.items()):
     if c['bssid']:
         for b in c['bssid']:
-            print(f"  {mac} [{motoko.vendor(mac)}]  CONNECTED -> {b} [{motoko.vendor(b)}] {aps.get(b,'?')}")
+            ssid = aps.get(b) or '(SSID not heard)'
+            print(f"  {mac} [{motoko.vendor(mac)}]  CONNECTED to '{ssid}'  (AP {b} [{motoko.vendor(b)}])")
     else:
         pr = ', '.join(sorted(c['probes'])[:3]) or '(broadcast probe)'
         print(f"  {mac} [{motoko.vendor(mac)}]  PROBING for {pr}")
