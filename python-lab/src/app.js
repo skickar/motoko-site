@@ -447,6 +447,73 @@ while True:
                 seen.add(key)
                 print(f"[JOIN] {p['addr2']} -> '{bssid2ssid[p['addr1']]}'  ({fr['rssi']} dBm)")
 `,
+  "Secret Candle (hide a message in beacons)": `# Secret Candle — a covert channel over ordinary-looking Wi-Fi beacons.
+# SEND lights a beacon whose SSID is a harmless cover name, while your real message
+# rides ENCRYPTED inside the beacon's BSSID + a vendor information element. RECEIVE is
+# the same script in reverse: it sniffs beacons and prints any it can decrypt.
+# The KEY decides BOTH the encryption AND *where* the data hides (which BSSID marker +
+# vendor OUI) — so without the key it's just another access point. Share the key out of
+# band. Authorized RF only.
+from device import dev
+import motoko, hashlib, struct, os
+
+MODE    = "send"                    # "send" to transmit, "receive" to listen
+KEY     = "candlelight"             # shared secret — BOTH sides must set the same key
+SSID    = "Free Coffee"             # the innocent cover name everyone sees
+MESSAGE = "meet at the docks 9pm"   # your hidden message (send mode; keep under ~50 chars)
+CHANNEL = 6
+
+def keystream(key32, nonce, n):     # SHA-256 in counter mode -> a keystream to XOR with
+    out = b""; i = 0
+    while len(out) < n:
+        out += hashlib.sha256(key32 + nonce + struct.pack(">I", i)).digest(); i += 1
+    return out[:n]
+def xor(a, b): return bytes(x ^ y for x, y in zip(a, b))
+def where(key):                     # key -> (BSSID marker, vendor OUI): no key, no candle
+    t = hashlib.sha256(key.encode() + b"secret-candle").digest()
+    return t[0:2], t[2:5]
+
+marker, oui = where(KEY)
+key32 = hashlib.sha256(KEY.encode()).digest()
+
+if MODE == "send":
+    pt = MESSAGE.encode("utf-8")
+    if len(pt) > 50:
+        print(f"Message is {len(pt)} bytes — keep it under ~50 so it fits inside one beacon.")
+    else:
+        try: nonce = os.urandom(4)
+        except Exception: nonce = hashlib.sha256((KEY + MESSAGE).encode()).digest()[:4]
+        ct  = xor(pt, keystream(key32, nonce, len(pt)))
+        mac = hashlib.sha256(key32 + b"MAC" + nonce + ct).digest()[:4]     # so a wrong key is detected
+        bssid = "02:%02x:%02x:%02x:%02x:%02x" % (marker[0], marker[1], nonce[0], nonce[1], nonce[2])
+        carrier = (oui + nonce[3:4] + mac + bytes([len(ct)]) + ct).hex()   # OUI|nonce|mac|len|ciphertext
+        frame = motoko.beacon(SSID, bssid, channel=CHANNEL, extra_ies=[{"id": 221, "value_hex": carrier}])
+        dev.connect(); dev.handshake(); dev.set_channel(CHANNEL)
+        print(f"Candle lit: '{SSID}' is beaconing {len(ct)} hidden bytes on ch{CHANNEL}.")
+        print(f"A normal scan just sees an AP named '{SSID}'; only the key '{KEY}' reveals the message. Stop to end.")
+        while True:
+            dev.inject(frame)
+else:  # receive
+    dev.connect(); dev.handshake(); dev.set_channel(CHANNEL)
+    print(f"Listening on ch{CHANNEL} for Secret Candles (key '{KEY}'). Stop to end.")
+    seen = set()
+    while True:
+        for fr in dev.recv(1500):
+            p = motoko.parse(fr['hex'])
+            if p.get('subtype') != 8: continue                            # beacons only
+            bb = bytes.fromhex(p.get('addr3', '000000000000').replace(':', ''))
+            if len(bb) != 6 or bb[0] != 0x02 or bb[1:3] != marker: continue   # not one of ours
+            for iid, val in motoko.ies(fr['hex']):
+                if iid == 221 and val[:3] == oui and len(val) >= 9:
+                    nonce = bb[3:6] + val[3:4]
+                    mac, ln = val[4:8], val[8]; ct = val[9:9 + ln]
+                    if hashlib.sha256(key32 + b"MAC" + nonce + ct).digest()[:4] != mac: continue
+                    msg = xor(ct, keystream(key32, nonce, len(ct))).decode("utf-8", "replace")
+                    k = (p['addr3'], bytes(ct))
+                    if k not in seen:
+                        seen.add(k)
+                        print(f"[CANDLE] cover '{p.get('ssid','')}' carries: {msg}   ({fr['rssi']} dBm)")
+`,
   "Karma responder": `# Answer any directed probe with a matching AP; log the clients.
 # Serving a captive portal (birthday page) needs AP-mode firmware — see
 # site/portals/birthday.html. The radio pipe does the karma responses + capture.

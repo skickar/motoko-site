@@ -112,12 +112,16 @@ def build_frame(template, target=None, victim=None):
 
 
 # Convenience builders for interactive use (browser lab)
-def beacon(ssid, bssid, channel=6, rsn=False):
+def beacon(ssid, bssid, channel=6, rsn=False, extra_ies=None):
     ies = [{"id": 0, "value": ssid},
            {"id": 1, "value_hex": "82848b96"},
            {"id": 3, "value_hex": "%02x" % (channel & 0xFF)}]
     if rsn:
         ies.append({"id": 48, "value_hex": "0100000fac040100000fac040100000fac020000"})
+    if extra_ies:
+        # Insert right after the SSID IE: the ESP8266 truncates received frames to
+        # ~112 bytes, so carrier IEs must sit early to survive on the receiver side.
+        ies[1:1] = list(extra_ies)
     return build_frame({"frame": {"type": 0, "subtype": 8, "addr1": BROADCAST,
                                   "addr2": bssid, "addr3": bssid}, "ies": ies})
 
@@ -269,4 +273,27 @@ def parse(frame):
                 out["ssid"] = b[p + 2:p + 2 + ln].decode("latin1", "replace")
                 break
             p += 2 + ln
+    return out
+
+
+def ies(frame):
+    """Return every information element of a mgmt frame as a list of (id, value_bytes).
+
+    Beacon/probe-resp have 12 bytes of fixed params before the IEs; probe-req has
+    none. Used to pull vendor-specific (221) carrier IEs back out on the receive side.
+    """
+    b = binascii.unhexlify(frame) if isinstance(frame, str) else bytes(frame)
+    if len(b) < 24:
+        return []
+    ftype, subtype = (b[0] >> 2) & 3, (b[0] >> 4) & 0xF
+    if ftype != 0 or subtype not in (8, 5, 4):
+        return []
+    p = 24 + (12 if subtype in (8, 5) else 0)
+    out = []
+    while p + 2 <= len(b):
+        iid, ln = b[p], b[p + 1]
+        if p + 2 + ln > len(b):
+            break
+        out.append((iid, b[p + 2:p + 2 + ln]))
+        p += 2 + ln
     return out
