@@ -478,8 +478,13 @@ key32 = hashlib.sha256(KEY.encode()).digest()
 
 if MODE == "send":
     pt = MESSAGE.encode("utf-8")
-    if len(pt) > 50:
-        print(f"Message is {len(pt)} bytes — keep it under ~50 so it fits inside one beacon.")
+    # The ESP8266 truncates received frames to ~112 bytes, and the carrier IE sits right
+    # after the SSID, so how much message fits depends on the cover-SSID length. Budget =
+    # 108 (112 minus a safety margin) - header/fixed(36) - SSID IE(2+len) - vendor(2+3) - nonce/mac/len(6).
+    max_msg = 108 - (36 + 2 + len(SSID.encode("utf-8")) + 2 + 3 + 6)
+    if len(pt) > max_msg:
+        print(f"Message is {len(pt)} bytes but only {max_msg} fit under cover SSID '{SSID}'.")
+        print("Shorten the message, or use a shorter cover SSID.")
     else:
         try: nonce = os.urandom(4)
         except Exception: nonce = hashlib.sha256((KEY + MESSAGE).encode()).digest()[:4]
